@@ -2,6 +2,8 @@ module github.com/nordic-financial-news/nfn-cli
 
 go 1.25.0
 
+toolchain go1.26.12
+
 require (
 	github.com/jedib0t/go-pretty/v6 v6.6.7
 	github.com/spf13/cobra v1.9.1
