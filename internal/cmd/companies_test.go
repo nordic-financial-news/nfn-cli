@@ -609,6 +609,39 @@ func TestWithCompany(t *testing.T) {
 	}
 }
 
+func TestCompaniesGet_Registry(t *testing.T) {
+	body := `{"company":{"id":"co1","name":"Volvo Car AB","ticker":"VOLCAR-B","is_active":true,` +
+		`"registry":{"source":"Bolagsverket","registry_id":"5568108988","registered_name":"Volvo Car AB",` +
+		`"restructuring":true,"merged":false}}}`
+
+	t.Run("table", func(t *testing.T) {
+		out := runCommandWithArgs(t, companiesGetCmd, fixedBody(body), "table", []string{"co1"})
+		for _, want := range []string{"Registry ID", "5568108988", "Restructuring"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q\ngot:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "Merged") {
+			t.Errorf("output shows Merged for merged=false\ngot:\n%s", out)
+		}
+	})
+
+	t.Run("json", func(t *testing.T) {
+		out := runCommandWithArgs(t, companiesGetCmd, fixedBody(body), "json", []string{"co1"})
+		if !strings.Contains(out, `"registry_id": "5568108988"`) {
+			t.Errorf("JSON missing registry_id\ngot:\n%s", out)
+		}
+	})
+
+	t.Run("no registry", func(t *testing.T) {
+		plain := `{"company":{"id":"co2","name":"Unregistered AB","registry":null}}`
+		out := runCommandWithArgs(t, companiesGetCmd, fixedBody(plain), "table", []string{"co2"})
+		if strings.Contains(out, "Registry") {
+			t.Errorf("output shows registry rows for a null registry\ngot:\n%s", out)
+		}
+	})
+}
+
 func TestCompaniesGet_ByISIN(t *testing.T) {
 	var requests []string
 	handler := isinRoutes(t, map[string]string{"SE0000115446": `{"companies":[{"id":"co1","name":"AB Volvo","ticker":"VOLV-B"}]}`}, &requests)

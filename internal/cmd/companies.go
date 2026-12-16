@@ -146,6 +146,9 @@ var companiesGetCmd = &cobra.Command{
 			if r.Source != "" {
 				fields = append(fields, output.Field{Key: "Registry Source", Value: r.Source})
 			}
+			if r.RegistryID != "" {
+				fields = append(fields, output.Field{Key: "Registry ID", Value: r.RegistryID})
+			}
 			if r.RegisteredName != "" {
 				fields = append(fields, output.Field{Key: "Registered Name", Value: r.RegisteredName})
 			}
@@ -179,6 +182,12 @@ var companiesGetCmd = &cobra.Command{
 			}
 			if r.UnderLiquidation != nil && *r.UnderLiquidation {
 				fields = append(fields, output.Field{Key: "Under Liquidation", Value: "Yes"})
+			}
+			if r.Restructuring != nil && *r.Restructuring {
+				fields = append(fields, output.Field{Key: "Restructuring", Value: "Yes"})
+			}
+			if r.Merged != nil && *r.Merged {
+				fields = append(fields, output.Field{Key: "Merged", Value: "Yes"})
 			}
 			if r.DeregisteredAt != "" {
 				fields = append(fields, output.Field{Key: "Deregistered At", Value: r.DeregisteredAt})

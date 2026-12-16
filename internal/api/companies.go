@@ -64,6 +64,7 @@ type StockListing struct {
 
 type Registry struct {
 	Source               string        `json:"source,omitempty"`
+	RegistryID           string        `json:"registry_id,omitempty"`
 	RegisteredName       string        `json:"registered_name,omitempty"`
 	CompanyForm          string        `json:"company_form,omitempty"`
 	City                 string        `json:"city,omitempty"`
@@ -72,8 +73,10 @@ type Registry struct {
 	Industry             string        `json:"industry,omitempty"`
 	Bankruptcy           *bool         `json:"bankruptcy,omitempty"`
 	UnderLiquidation     *bool         `json:"under_liquidation,omitempty"`
+	Restructuring        *bool         `json:"restructuring,omitempty"`
 	ShareCapital         *ShareCapital `json:"share_capital,omitempty"`
 	InstitutionalSector  string        `json:"institutional_sector,omitempty"`
+	Merged               *bool         `json:"merged,omitempty"`
 	DeregisteredAt       string        `json:"deregistered_at,omitempty"`
 	DeregistrationReason string        `json:"deregistration_reason,omitempty"`
 }

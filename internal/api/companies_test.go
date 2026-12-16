@@ -80,6 +80,30 @@ func TestCompany_MarketSegmentRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCompany_Registry(t *testing.T) {
+	t.Parallel()
+	in := `{"id":"cmp1","name":"Volvo Car AB","registry":{"source":"Bolagsverket","registry_id":"5568108988",` +
+		`"registered_name":"Volvo Car AB","restructuring":true,"merged":false}}`
+
+	var company Company
+	if err := json.Unmarshal([]byte(in), &company); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	r := company.Registry
+	if r == nil {
+		t.Fatal("Registry = nil, want the registry data")
+	}
+	if r.RegistryID != "5568108988" {
+		t.Errorf("RegistryID = %q, want 5568108988", r.RegistryID)
+	}
+	if r.Restructuring == nil || !*r.Restructuring {
+		t.Errorf("Restructuring = %v, want true", r.Restructuring)
+	}
+	if r.Merged == nil || *r.Merged {
+		t.Errorf("Merged = %v, want false", r.Merged)
+	}
+}
+
 func TestCompany_ISINs(t *testing.T) {
 	t.Parallel()
 	in := `{"id":"cmp1","name":"AB Volvo","ticker":"VOLV-B","isin":"SE0000115446","is_active":true,"exchange":null,` +

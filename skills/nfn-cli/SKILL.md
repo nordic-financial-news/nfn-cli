@@ -454,7 +454,11 @@ Something not working?
 
 ```bash
 # Company details include active status, country, and Nordic business registry data
-# (registered name, company form, city, founded, employees, industry, share capital, etc.)
+# (registry ID, registered name, company form, city, founded, employees, industry,
+# share capital, etc.). registry.registry_id is the company's ID in its national
+# register: organisation number (SE, NO), Y-tunnus (FI, AX), CVR (DK, GL) or
+# kennitala (IS); registry.source names the register. registry is null when no
+# registry data is held.
 nfn companies get VOLV-B --format json
 ```
 
