@@ -24,7 +24,11 @@ var calendarListCmd = &cobra.Command{
 Only dates from today onward are listed unless --scheduled-after,
 --scheduled-before or --updated-after is given, so a past report or dividend
 needs a window that includes it. Times are shown in each issuer's local time,
-and a date with no announced time shows none.`,
+and a date with no announced time shows none.
+
+A dividend's date is its ex-date, else its record date, else its payment
+date, and the window filters on that. To find payments in a period, list a
+wider window and read each dividend's payment_date.`,
 	Example: `  nfn calendar list --limit 10
   nfn calendar list --ticker VOLV-B
   nfn calendar list --ticker VOLV-B --scheduled-after 2026-01-01
@@ -67,6 +71,13 @@ and a date with no announced time shows none.`,
 var calendarGetCmd = &cobra.Command{
 	Use:   "get <id>",
 	Short: "Get calendar event details",
+	Long: `Get one calendar event: its date, issuer, who published the date and the
+news event that covered it once it arrived.
+
+A dividend also shows its amount per share class, whether the amount is a
+maximum, preliminary or fixed, and whether it still awaits approval. An
+ex-date the company did not state, but that we calculated from the record
+date, is labelled "Ex-Dividend (calculated)".`,
 	Example: `  nfn calendar get ly89wavugvsl
   nfn calendar get ly89wavugvsl --format json`,
 	Args: cobra.ExactArgs(1),
@@ -118,16 +129,79 @@ func calendarFields(e *api.CalendarEvent) []output.Field {
 	// In the order a shareholder meets them: the ex-date decides who is paid.
 	if d := e.Dividend; d != nil {
 		add("Ex-Dividend", calendarDay(d.ExDate))
+		// Only ever shown beside no stated date, and never under its label: the
+		// company did not announce it.
+		if d.ExDate == "" && d.CalculatedExDate != "" {
+			add("Ex-Dividend (calculated)", calendarDay(d.CalculatedExDate)+", from the record date")
+		}
 		add("Record Date", calendarDay(d.RecordDate))
 		add("Payment Date", calendarDay(d.PaymentDate))
-		if d.Amount != "" {
-			add("Amount", strings.TrimSpace(d.Amount+" "+d.Currency))
+		add("Amount", dividendAmounts(d))
+		add("Amount Basis", humanize(d.AmountBasis))
+		if d.Proposed {
+			add("Proposed", "Yes, awaiting approval")
 		}
 		add("Dividend Kind", humanize(d.Kind))
 		add("Declared", calendarDay(d.DeclarationDate))
 	}
+	add("Source", calendarSource(e.Source))
+	if c := e.CoverageEvent; c != nil {
+		covered := c.Title
+		if c.Significance != "" {
+			covered += " (" + humanize(c.Significance) + ")"
+		}
+		add("Covered By", covered)
+	}
 	add("Updated", detailTime(e.UpdatedAt))
 	return fields
+}
+
+// dividendAmounts is one line per share class. A currency the source did not
+// state is left out rather than guessed.
+func dividendAmounts(d *api.Dividend) string {
+	if len(d.Amounts) == 0 {
+		if d.AmountsVary {
+			return "Varies by share class or fund (amounts not listed)"
+		}
+		return ""
+	}
+	lines := make([]string, 0, len(d.Amounts)+1)
+	for _, a := range d.Amounts {
+		line := "not stated"
+		if a.Amount != "" {
+			line = strings.TrimSpace(a.Amount + " " + a.Currency)
+		}
+		if a.CapitalReturnAmount != "" {
+			line += " (of which " + strings.TrimSpace(a.CapitalReturnAmount+" "+a.Currency) + " return of capital)"
+		}
+		if a.PaidAmount != "" {
+			line += " (paid as " + strings.TrimSpace(a.PaidAmount+" "+a.PaidCurrency) + ")"
+		}
+		if a.ShareClass != "" {
+			line = a.ShareClass + ": " + line
+		}
+		lines = append(lines, line)
+	}
+	if d.AmountsVary {
+		lines = append(lines, "Differs between classes or funds, or some are not listed")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func calendarSource(s *api.CalendarSource) string {
+	if s == nil {
+		return ""
+	}
+	name := s.Name
+	if name == "" {
+		name = humanize(s.Type)
+	} else if s.Type == "company_website" {
+		name += " (company website)"
+	}
+	if s.URL != "" {
+		name += " · " + s.URL
+	}
+	return name
 }
 
 func calendarNextSteps(e *api.CalendarEvent) []string {
@@ -138,6 +212,9 @@ func calendarNextSteps(e *api.CalendarEvent) []string {
 	}
 	if e.SourceArticleID != "" {
 		steps = append(steps, nextStep{"Where it was announced:", "nfn articles get " + e.SourceArticleID})
+	}
+	if e.CoverageEvent != nil && e.CoverageEvent.ID != "" {
+		steps = append(steps, nextStep{"How it was covered:", "nfn events get " + e.CoverageEvent.ID})
 	}
 	switch {
 	case c.TickerSymbol != "":

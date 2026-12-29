@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -181,5 +182,66 @@ func TestGetCalendarEvent_SpecialChars(t *testing.T) {
 	}
 	if event.ID != "a/b?c#d" {
 		t.Errorf("ID = %q, want %q", event.ID, "a/b?c#d")
+	}
+}
+
+func TestCalendarEvent_DividendAmountsAndAttribution(t *testing.T) {
+	t.Parallel()
+	in := `{"id":"ev1","event_type":"dividend",` +
+		`"source":{"type":"company_website","name":"Volvo IR","url":"https://example.com/ir","article_id":null},` +
+		`"dividend":{"ex_date":null,"record_date":"2026-04-02","kind":"ordinary","calculated_ex_date":"2026-04-01",` +
+		`"amounts":[{"share_class":"Preference shares A","amount":"5.00","currency":"SEK","capital_return_amount":"1.25",` +
+		`"paid_amount":"0.45","paid_currency":"EUR"},{"share_class":"B","amount":null,"currency":null,` +
+		`"capital_return_amount":null,"paid_amount":null,"paid_currency":null}],` +
+		`"amounts_vary":true,"amount_basis":"maximum","proposed":true},` +
+		`"coverage_event":{"id":"evt9","title":"Volvo goes ex-dividend","significance":"routine","url":"https://example.com/e"}}`
+
+	var e CalendarEvent
+	if err := json.Unmarshal([]byte(in), &e); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	d := e.Dividend
+	if d.CalculatedExDate != "2026-04-01" || d.ExDate != "" {
+		t.Errorf("ExDate = %q, CalculatedExDate = %q, want only the calculated date", d.ExDate, d.CalculatedExDate)
+	}
+	if !d.AmountsVary || !d.Proposed || d.AmountBasis != "maximum" {
+		t.Errorf("AmountsVary = %v, Proposed = %v, AmountBasis = %q", d.AmountsVary, d.Proposed, d.AmountBasis)
+	}
+	want := []DividendAmount{
+		{ShareClass: "Preference shares A", Amount: "5.00", Currency: "SEK", CapitalReturnAmount: "1.25", PaidAmount: "0.45", PaidCurrency: "EUR"},
+		{ShareClass: "B"},
+	}
+	if len(d.Amounts) != len(want) {
+		t.Fatalf("Amounts = %+v, want %+v", d.Amounts, want)
+	}
+	for i := range want {
+		if d.Amounts[i] != want[i] {
+			t.Errorf("Amounts[%d] = %+v, want %+v", i, d.Amounts[i], want[i])
+		}
+	}
+	if e.Source == nil || e.Source.Type != "company_website" || e.Source.ArticleID != "" {
+		t.Errorf("Source = %+v, want the company website with no article", e.Source)
+	}
+	if e.CoverageEvent == nil || e.CoverageEvent.ID != "evt9" {
+		t.Errorf("CoverageEvent = %+v, want evt9", e.CoverageEvent)
+	}
+}
+
+// JSON output is re-encoded from these structs, so an empty list and a false
+// flag must survive the trip rather than drop out.
+func TestDividend_EncodesEmptyAmountsAndFalseFlags(t *testing.T) {
+	t.Parallel()
+	var d Dividend
+	if err := json.Unmarshal([]byte(`{"kind":"ordinary","amounts":[],"amounts_vary":false,"proposed":false,"amount_basis":null}`), &d); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	out, err := json.Marshal(d)
+	if err != nil {
+		t.Fatalf("encoding: %v", err)
+	}
+	for _, want := range []string{`"amounts":[]`, `"amounts_vary":false`, `"proposed":false`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("encoded = %s, want %s", out, want)
+		}
 	}
 }

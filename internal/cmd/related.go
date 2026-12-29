@@ -53,6 +53,7 @@ var commandBreadcrumbs = map[string][]output.Breadcrumb{
 		{Description: "List calendar events", Command: "nfn calendar list"},
 		{Description: "View company details", Command: "nfn companies get <identifier>"},
 		{Description: "View source article", Command: "nfn articles get <id>"},
+		{Description: "View the news event that covered it", Command: "nfn events get <id>"},
 	},
 	"nfn events list": {
 		{Description: "View event details", Command: "nfn events get <id>"},

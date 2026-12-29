@@ -357,3 +357,109 @@ func TestCalendarGet_Detail(t *testing.T) {
 		}
 	}
 }
+
+func TestDividendAmounts(t *testing.T) {
+	tests := []struct {
+		name string
+		d    api.Dividend
+		want string
+	}{
+		{"none", api.Dividend{}, ""},
+		{"one amount", api.Dividend{Amounts: []api.DividendAmount{{Amount: "8.50", Currency: "SEK"}}}, "8.50 SEK"},
+		{"no currency stated", api.Dividend{Amounts: []api.DividendAmount{{Amount: "0.60"}}}, "0.60"},
+		{
+			"per class with an unstated amount",
+			api.Dividend{AmountsVary: true, Amounts: []api.DividendAmount{
+				{ShareClass: "A", Amount: "2.00", Currency: "SEK"},
+				{ShareClass: "Preference shares", Currency: "SEK"},
+			}},
+			"A: 2.00 SEK\nPreference shares: not stated\nDiffers between classes or funds, or some are not listed",
+		},
+		{"varies, none listed", api.Dividend{AmountsVary: true, Amounts: []api.DividendAmount{}}, "Varies by share class or fund (amounts not listed)"},
+		{
+			"capital return and paid currency",
+			api.Dividend{Amounts: []api.DividendAmount{{Amount: "5.00", Currency: "SEK", CapitalReturnAmount: "1.25", PaidAmount: "0.45", PaidCurrency: "EUR"}}},
+			"5.00 SEK (of which 1.25 SEK return of capital) (paid as 0.45 EUR)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := dividendAmounts(&tt.d); got != tt.want {
+				t.Errorf("dividendAmounts() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCalendarSource(t *testing.T) {
+	tests := []struct {
+		name string
+		s    *api.CalendarSource
+		want string
+	}{
+		{"none", nil, ""},
+		{"article", &api.CalendarSource{Type: "article", Name: "Nasdaq"}, "Nasdaq"},
+		{"company website", &api.CalendarSource{Type: "company_website", Name: "Volvo IR", URL: "https://example.com/ir"}, "Volvo IR (company website) · https://example.com/ir"},
+		{"unnamed", &api.CalendarSource{Type: "company_website"}, "company website"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := calendarSource(tt.s); got != tt.want {
+				t.Errorf("calendarSource() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCalendarGet_DividendDetail(t *testing.T) {
+	event := func(dividend string) string {
+		return `{"calendar_event":{"id":"ev1","title":"Telia Company AB Cash Dividend","event_type":"dividend","status":"scheduled",` +
+			`"date_precision":"day","local_time":"2026-04-13T00:00:00.000+02:00","timezone":"Europe/Stockholm","company_id":"co1",` +
+			`"source":{"type":"article","name":"Cision","url":null,"article_id":"art1"},` +
+			`"coverage_event":{"id":"evt9","title":"Telia goes ex-dividend","significance":"routine","url":"https://example.com/e"},` +
+			`"dividend":` + dividend + `}}`
+	}
+
+	t.Run("calculated ex-date is labelled", func(t *testing.T) {
+		body := event(`{"ex_date":null,"record_date":"2026-04-13","payment_date":"2026-04-16","kind":"ordinary",` +
+			`"calculated_ex_date":"2026-04-10","amounts":[{"share_class":null,"amount":"0.51","currency":"SEK"}],` +
+			`"amounts_vary":false,"amount_basis":"fixed","proposed":true}`)
+		out := runCommandWithArgs(t, calendarGetCmd, fixedBody(body), "table", []string{"ev1"})
+		for _, want := range []string{
+			"Ex-Dividend (calculated)", "Fri 10 Apr 2026, from the record date", "0.51 SEK", "Amount Basis", "fixed",
+			"Yes, awaiting approval", "Cision", "Telia goes ex-dividend (routine)", "nfn events get evt9",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("a stated ex-date hides the calculated one", func(t *testing.T) {
+		body := event(`{"ex_date":"2026-04-09","record_date":"2026-04-10","kind":"ordinary","calculated_ex_date":"2026-04-08",` +
+			`"amounts":[],"amounts_vary":false,"amount_basis":null,"proposed":false}`)
+		out := runCommandWithArgs(t, calendarGetCmd, fixedBody(body), "table", []string{"ev1"})
+		if !strings.Contains(out, "Thu 9 Apr 2026") {
+			t.Errorf("output missing the stated ex-date\n%s", out)
+		}
+		for _, unwanted := range []string{"calculated", "Wed 8 Apr 2026", "Proposed", "Amount"} {
+			if strings.Contains(out, unwanted) {
+				t.Errorf("output has %q\n%s", unwanted, out)
+			}
+		}
+	})
+
+	t.Run("json keeps the API's shape", func(t *testing.T) {
+		body := event(`{"ex_date":null,"record_date":"2026-04-13","kind":"ordinary","calculated_ex_date":"2026-04-10",` +
+			`"amounts":[],"amounts_vary":true,"amount_basis":null,"proposed":false}`)
+		out := runCommandWithArgs(t, calendarGetCmd, fixedBody(body), "json", []string{"ev1"})
+		for _, want := range []string{
+			`"calculated_ex_date": "2026-04-10"`, `"amounts": []`, `"amounts_vary": true`, `"proposed": false`,
+			`"coverage_event": {`, `"article_id": "art1"`,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("JSON missing %s\n%s", want, out)
+			}
+		}
+	})
+}

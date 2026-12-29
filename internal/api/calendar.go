@@ -20,11 +20,31 @@ type CalendarEvent struct {
 	LocalTime            string           `json:"local_time"`
 	ScheduledAtChangedAt string           `json:"scheduled_at_changed_at,omitempty"`
 	SourceArticleID      string           `json:"source_article_id,omitempty"`
+	Source               *CalendarSource  `json:"source,omitempty"`
 	CompanyID            string           `json:"company_id"`
 	Company              *CalendarCompany `json:"company,omitempty"`
 	Country              string           `json:"country"`
 	Dividend             *Dividend        `json:"dividend"`
+	CoverageEvent        *CoverageEvent   `json:"coverage_event,omitempty"`
 	UpdatedAt            string           `json:"updated_at,omitempty"`
+}
+
+// CalendarSource is who published the event's current date: an article's
+// source or the company's own website. It is nil when our editors set the date.
+// ArticleID is empty when the article is not retrievable.
+type CalendarSource struct {
+	Type      string `json:"type"`
+	Name      string `json:"name,omitempty"`
+	URL       string `json:"url,omitempty"`
+	ArticleID string `json:"article_id,omitempty"`
+}
+
+// CoverageEvent is the news event that covered a calendar date once it arrived.
+type CoverageEvent struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Significance string `json:"significance,omitempty"`
+	URL          string `json:"url,omitempty"`
 }
 
 // CalendarCompany is the issuer inlined on a calendar event row, returned by
@@ -37,17 +57,33 @@ type CalendarCompany struct {
 	Ticker string `json:"ticker"`
 }
 
-// Dividend holds the dividend-specific dates for a dividend calendar event.
-// It is null for non-dividend events. Amount and Currency are currently
-// withheld by the API but may appear in future responses.
+// Dividend holds the dates and amounts of a dividend calendar event. It is null
+// for non-dividend events. ExDate is only ever a stated date; CalculatedExDate
+// is worked out from the record date. Amounts, AmountsVary and Proposed have no
+// omitempty so JSON output keeps the API's [] and false.
 type Dividend struct {
-	ExDate          string `json:"ex_date,omitempty"`
-	RecordDate      string `json:"record_date,omitempty"`
-	PaymentDate     string `json:"payment_date,omitempty"`
-	DeclarationDate string `json:"declaration_date,omitempty"`
-	Kind            string `json:"kind,omitempty"`
-	Amount          string `json:"amount,omitempty"`
-	Currency        string `json:"currency,omitempty"`
+	ExDate           string           `json:"ex_date,omitempty"`
+	RecordDate       string           `json:"record_date,omitempty"`
+	PaymentDate      string           `json:"payment_date,omitempty"`
+	DeclarationDate  string           `json:"declaration_date,omitempty"`
+	Kind             string           `json:"kind,omitempty"`
+	CalculatedExDate string           `json:"calculated_ex_date,omitempty"`
+	Amounts          []DividendAmount `json:"amounts"`
+	AmountsVary      bool             `json:"amounts_vary"`
+	AmountBasis      string           `json:"amount_basis,omitempty"`
+	Proposed         bool             `json:"proposed"`
+}
+
+// DividendAmount is the dividend on one share class, as a decimal string in
+// main currency units per share. PaidAmount is the same payment in another
+// currency, not an extra one.
+type DividendAmount struct {
+	ShareClass          string `json:"share_class,omitempty"`
+	Amount              string `json:"amount,omitempty"`
+	Currency            string `json:"currency,omitempty"`
+	CapitalReturnAmount string `json:"capital_return_amount,omitempty"`
+	PaidAmount          string `json:"paid_amount,omitempty"`
+	PaidCurrency        string `json:"paid_currency,omitempty"`
 }
 
 func (c *Client) ListCalendarEvents(ctx context.Context, params url.Values) ([]CalendarEvent, *Pagination, *Response, error) {
