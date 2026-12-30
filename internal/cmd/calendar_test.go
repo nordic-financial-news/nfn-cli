@@ -384,7 +384,7 @@ func TestDividendAmounts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := dividendAmounts(&tt.d); got != tt.want {
+			if got := dividendAmounts(tt.d.Amounts, tt.d.AmountsVary); got != tt.want {
 				t.Errorf("dividendAmounts() = %q, want %q", got, tt.want)
 			}
 		})
@@ -460,6 +460,51 @@ func TestCalendarGet_DividendDetail(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("JSON missing %s\n%s", want, out)
 			}
+		}
+	})
+}
+
+func TestCalendarGet_ProposedDividend(t *testing.T) {
+	agm := func(proposal string) string {
+		return `{"calendar_event":{"id":"ev2","title":"Per Aarsleff Holding AGM","event_type":"agm","status":"scheduled",` +
+			`"date_precision":"day","local_time":"2027-01-28T00:00:00.000+01:00","timezone":"Europe/Copenhagen","company_id":"co2",` +
+			`"dividend":null,"proposed_dividend":` + proposal + `}}`
+	}
+
+	t.Run("shows the proposal and estimated ex-date", func(t *testing.T) {
+		body := agm(`{"amounts":[{"share_class":null,"amount":"13","currency":"DKK","capital_return_amount":null,` +
+			`"paid_amount":null,"paid_currency":null}],"estimated_ex_date":"2027-01-29"}`)
+		out := runCommandWithArgs(t, calendarGetCmd, fixedBody(body), "table", []string{"ev2"})
+		for _, want := range []string{"Proposed Dividend", "13 DKK", "Ex-Dividend (estimated)", "Fri 29 Jan 2027, if approved"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("no proposal shows no rows", func(t *testing.T) {
+		out := runCommandWithArgs(t, calendarGetCmd, fixedBody(agm(`null`)), "table", []string{"ev2"})
+		for _, unwanted := range []string{"Proposed", "Ex-Dividend"} {
+			if strings.Contains(out, unwanted) {
+				t.Errorf("output has %q\n%s", unwanted, out)
+			}
+		}
+	})
+
+	t.Run("json keeps null and the API's shape", func(t *testing.T) {
+		out := runCommandWithArgs(t, calendarGetCmd, fixedBody(agm(`null`)), "json", []string{"ev2"})
+		if !strings.Contains(out, `"proposed_dividend": null`) {
+			t.Errorf("JSON missing a null proposed_dividend\n%s", out)
+		}
+		body := agm(`{"amounts":[{"share_class":"B","amount":"13","currency":"DKK"}],"estimated_ex_date":null}`)
+		out = runCommandWithArgs(t, calendarGetCmd, fixedBody(body), "json", []string{"ev2"})
+		for _, want := range []string{`"proposed_dividend": {`, `"share_class": "B"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("JSON missing %s\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "estimated_ex_date") {
+			t.Errorf("JSON has a null estimated_ex_date\n%s", out)
 		}
 	})
 }

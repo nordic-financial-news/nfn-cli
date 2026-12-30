@@ -28,7 +28,11 @@ and a date with no announced time shows none.
 
 A dividend's date is its ex-date, else its record date, else its payment
 date, and the window filters on that. To find payments in a period, list a
-wider window and read each dividend's payment_date.`,
+wider window and read each dividend's payment_date.
+
+An AGM can carry the dividend its board proposes, for Danish companies
+listed in Copenhagen. Use --event-type dividend,agm to include proposals, and
+count payments from dividend events only: one can have both.`,
 	Example: `  nfn calendar list --limit 10
   nfn calendar list --ticker VOLV-B
   nfn calendar list --ticker VOLV-B --scheduled-after 2026-01-01
@@ -37,6 +41,7 @@ wider window and read each dividend's payment_date.`,
   nfn calendar list --country SE,NO --scheduled-before 2026-12-31
   nfn calendar list --scheduled-after 2026-10-01 --scheduled-before 2026-10-31
   nfn calendar list --market SE --event-type earnings_report
+  nfn calendar list --market DK --event-type dividend,agm
   nfn calendar list --domicile FI
   nfn calendar list --exchange XSTO,XCSE
   nfn calendar list --watchlist-id a1b2c3d4e5f6
@@ -77,7 +82,10 @@ news event that covered it once it arrived.
 A dividend also shows its amount per share class, whether the amount is a
 maximum, preliminary or fixed, and whether it still awaits approval. An
 ex-date the company did not state, but that we calculated from the record
-date, is labelled "Ex-Dividend (calculated)".`,
+date, is labelled "Ex-Dividend (calculated)".
+
+An AGM shows the dividend its board proposes, where we hold one, with our
+estimate of the ex-date if the meeting approves it.`,
 	Example: `  nfn calendar get ly89wavugvsl
   nfn calendar get ly89wavugvsl --format json`,
 	Args: cobra.ExactArgs(1),
@@ -136,13 +144,19 @@ func calendarFields(e *api.CalendarEvent) []output.Field {
 		}
 		add("Record Date", calendarDay(d.RecordDate))
 		add("Payment Date", calendarDay(d.PaymentDate))
-		add("Amount", dividendAmounts(d))
+		add("Amount", dividendAmounts(d.Amounts, d.AmountsVary))
 		add("Amount Basis", humanize(d.AmountBasis))
 		if d.Proposed {
 			add("Proposed", "Yes, awaiting approval")
 		}
 		add("Dividend Kind", humanize(d.Kind))
 		add("Declared", calendarDay(d.DeclarationDate))
+	}
+	if p := e.ProposedDividend; p != nil {
+		add("Proposed Dividend", dividendAmounts(p.Amounts, false))
+		if p.EstimatedExDate != "" {
+			add("Ex-Dividend (estimated)", calendarDay(p.EstimatedExDate)+", if approved")
+		}
 	}
 	add("Source", calendarSource(e.Source))
 	if c := e.CoverageEvent; c != nil {
@@ -158,15 +172,15 @@ func calendarFields(e *api.CalendarEvent) []output.Field {
 
 // dividendAmounts is one line per share class. A currency the source did not
 // state is left out rather than guessed.
-func dividendAmounts(d *api.Dividend) string {
-	if len(d.Amounts) == 0 {
-		if d.AmountsVary {
+func dividendAmounts(amounts []api.DividendAmount, vary bool) string {
+	if len(amounts) == 0 {
+		if vary {
 			return "Varies by share class or fund (amounts not listed)"
 		}
 		return ""
 	}
-	lines := make([]string, 0, len(d.Amounts)+1)
-	for _, a := range d.Amounts {
+	lines := make([]string, 0, len(amounts)+1)
+	for _, a := range amounts {
 		line := "not stated"
 		if a.Amount != "" {
 			line = strings.TrimSpace(a.Amount + " " + a.Currency)
@@ -182,7 +196,7 @@ func dividendAmounts(d *api.Dividend) string {
 		}
 		lines = append(lines, line)
 	}
-	if d.AmountsVary {
+	if vary {
 		lines = append(lines, "Differs between classes or funds, or some are not listed")
 	}
 	return strings.Join(lines, "\n")

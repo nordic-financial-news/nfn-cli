@@ -131,6 +131,8 @@ Query Nordic financial news articles, stories, events, companies, stock exchange
 
     In the CLI's JSON a missing field means the API sent `null`; `amounts`, `amounts_vary` and `proposed` are always present. A dividend's own date, which `--scheduled-after` / `--scheduled-before` filter on, is its ex-date, else record date, else payment date. **To find payments in a period, list a wider window and read `payment_date`.** `proposed` and `calculated_ex_date` can change without `updated_at` moving, so re-read upcoming dividends you rely on rather than trusting an `--updated-after` poll to surface the change.
 
+    **An AGM can carry the dividend its board proposes** — `proposed_dividend` has `amounts` (same entries as `dividend.amounts`; one entry with no `share_class` when the release names none or it's unclear which class) and `estimated_ex_date`, our estimate if the meeting approves it (missing when the release states its own ex-date or we can't estimate one). It covers only Danish companies with their main listing in Copenhagen. `null` on an upcoming AGM means we hold no proposal, **not** that none was made; it is also `null` on every other event type and once the meeting day has passed. The same dividend can also have its own `dividend` event, so **count payments from `dividend` only**. `--event-type dividend` returns dividend events only; use `--event-type dividend,agm` to include proposals. Like `proposed`, a proposal can appear or end without `updated_at` moving.
+
     Every calendar row also carries `source` (who published the current date: `type` `article` or `company_website`, `name`, `url`, `article_id`; omitted when our editors set the date) and `coverage_event` (`id`, `title`, `significance`, `url` of the news event that covered the date once it arrived; omitted until then). Pass `coverage_event.id` to `nfn events get`.
 
 15. **Check `plan_limited` before treating a result as complete** — list responses include `data.plan_limited: true` when the API key's plan hid records from the result. A short result is not proof that few records exist. When it's true, say so rather than reporting the visible count as the full picture; the fix is a plan upgrade, not a different query or a larger `--limit`. The key is omitted entirely when no restriction applied, so test for `true` (`.data.plan_limited == true`), not merely for presence. In table mode this surfaces as a note under the table.
@@ -309,6 +311,7 @@ no id column.
 | Filter by watchlist | `nfn calendar list --watchlist-id <id>` |
 | Get calendar event details | `nfn calendar get <id> --format json` |
 | Dividends paid April–June (list from a month earlier, then filter on `payment_date`) | `nfn calendar list --event-type dividend --scheduled-after 2026-03-01 --scheduled-before 2026-06-30 --all --format json` |
+| Upcoming dividends including proposals at Danish AGMs | `nfn calendar list --event-type dividend,agm --market DK --format json` |
 | **Companies** | |
 | List companies | `nfn companies list --format json` |
 | Search companies | `nfn companies list --q "Volvo"` |

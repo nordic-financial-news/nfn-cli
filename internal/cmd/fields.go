@@ -38,7 +38,7 @@ var fieldVocabularies = map[string][]string{
 		"id", "title", "description", "event_type", "status", "date_precision",
 		"fiscal_period", "scheduled_at", "timezone", "local_time",
 		"scheduled_at_changed_at", "source_article_id", "source", "company_id", "company",
-		"country", "dividend", "coverage_event", "updated_at",
+		"country", "dividend", "proposed_dividend", "coverage_event", "updated_at",
 	},
 	"company":  {"id", "name", "slug", "ticker", "isin", "former_tickers"},
 	"source":   {"id", "name", "domain", "country", "source_type"},

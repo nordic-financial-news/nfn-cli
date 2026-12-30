@@ -8,25 +8,26 @@ import (
 // CalendarEvent is a financial calendar event for a company (earnings report,
 // earnings call, dividend, AGM, M&A milestone, etc.).
 type CalendarEvent struct {
-	ID                   string           `json:"id"`
-	Title                string           `json:"title"`
-	Description          string           `json:"description,omitempty"`
-	EventType            string           `json:"event_type"`
-	Status               string           `json:"status"`
-	DatePrecision        string           `json:"date_precision"`
-	FiscalPeriod         string           `json:"fiscal_period,omitempty"`
-	ScheduledAt          string           `json:"scheduled_at"`
-	Timezone             string           `json:"timezone"`
-	LocalTime            string           `json:"local_time"`
-	ScheduledAtChangedAt string           `json:"scheduled_at_changed_at,omitempty"`
-	SourceArticleID      string           `json:"source_article_id,omitempty"`
-	Source               *CalendarSource  `json:"source,omitempty"`
-	CompanyID            string           `json:"company_id"`
-	Company              *CalendarCompany `json:"company,omitempty"`
-	Country              string           `json:"country"`
-	Dividend             *Dividend        `json:"dividend"`
-	CoverageEvent        *CoverageEvent   `json:"coverage_event,omitempty"`
-	UpdatedAt            string           `json:"updated_at,omitempty"`
+	ID                   string            `json:"id"`
+	Title                string            `json:"title"`
+	Description          string            `json:"description,omitempty"`
+	EventType            string            `json:"event_type"`
+	Status               string            `json:"status"`
+	DatePrecision        string            `json:"date_precision"`
+	FiscalPeriod         string            `json:"fiscal_period,omitempty"`
+	ScheduledAt          string            `json:"scheduled_at"`
+	Timezone             string            `json:"timezone"`
+	LocalTime            string            `json:"local_time"`
+	ScheduledAtChangedAt string            `json:"scheduled_at_changed_at,omitempty"`
+	SourceArticleID      string            `json:"source_article_id,omitempty"`
+	Source               *CalendarSource   `json:"source,omitempty"`
+	CompanyID            string            `json:"company_id"`
+	Company              *CalendarCompany  `json:"company,omitempty"`
+	Country              string            `json:"country"`
+	Dividend             *Dividend         `json:"dividend"`
+	ProposedDividend     *ProposedDividend `json:"proposed_dividend"`
+	CoverageEvent        *CoverageEvent    `json:"coverage_event,omitempty"`
+	UpdatedAt            string            `json:"updated_at,omitempty"`
 }
 
 // CalendarSource is who published the event's current date: an article's
@@ -72,6 +73,15 @@ type Dividend struct {
 	AmountsVary      bool             `json:"amounts_vary"`
 	AmountBasis      string           `json:"amount_basis,omitempty"`
 	Proposed         bool             `json:"proposed"`
+}
+
+// ProposedDividend is the cash dividend a board proposes to its AGM, so only an
+// AGM has one. Nil means we hold no proposal, not that none was made.
+// EstimatedExDate is our estimate if the meeting approves it, and is empty when
+// the release states its own ex-date.
+type ProposedDividend struct {
+	Amounts         []DividendAmount `json:"amounts"`
+	EstimatedExDate string           `json:"estimated_ex_date,omitempty"`
 }
 
 // DividendAmount is the dividend on one share class, as a decimal string in

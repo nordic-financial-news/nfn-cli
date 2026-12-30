@@ -245,3 +245,17 @@ func TestDividend_EncodesEmptyAmountsAndFalseFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarEvent_ProposedDividend(t *testing.T) {
+	t.Parallel()
+	var e CalendarEvent
+	in := `{"id":"ev2","event_type":"agm","dividend":null,"proposed_dividend":{"amounts":[{"share_class":null,"amount":"13",` +
+		`"currency":"DKK","capital_return_amount":null,"paid_amount":null,"paid_currency":null}],"estimated_ex_date":"2027-01-29"}}`
+	if err := json.Unmarshal([]byte(in), &e); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	p := e.ProposedDividend
+	if p == nil || p.EstimatedExDate != "2027-01-29" || len(p.Amounts) != 1 || p.Amounts[0] != (DividendAmount{Amount: "13", Currency: "DKK"}) {
+		t.Fatalf("ProposedDividend = %+v", p)
+	}
+}
