@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,11 @@ func TestBuildCalendarParams(t *testing.T) {
 			wantKV: map[string]string{"country": "SE", "market": "NO", "domicile": "DK"},
 		},
 		{
+			name:   "dividend-by maps to dividend_by",
+			flags:  map[string]string{"dividend-by": "payment"},
+			wantKV: map[string]string{"dividend_by": "payment"},
+		},
+		{
 			name:   "limit int",
 			ints:   map[string]int{"limit": 25},
 			wantKV: map[string]string{"limit": "25"},
@@ -137,6 +143,7 @@ func TestBuildCalendarParams(t *testing.T) {
 			cmd.Flags().String("scheduled-after", "", "")
 			cmd.Flags().String("scheduled-before", "", "")
 			cmd.Flags().String("updated-after", "", "")
+			cmd.Flags().String("dividend-by", "", "")
 			cmd.Flags().String("watchlist-id", "", "")
 			cmd.Flags().Int("limit", 0, "")
 			cmd.Flags().String("cursor", "", "")
@@ -505,6 +512,95 @@ func TestCalendarGet_ProposedDividend(t *testing.T) {
 		}
 		if strings.Contains(out, "estimated_ex_date") {
 			t.Errorf("JSON has a null estimated_ex_date\n%s", out)
+		}
+	})
+}
+
+func TestValidateDividendBy(t *testing.T) {
+	window := []string{"--scheduled-after", "2027-01-01", "--scheduled-before", "2027-01-31"}
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"not set", nil, ""},
+		{"payment with a window", append([]string{"--dividend-by", "payment"}, window...), ""},
+		{"ex with event type dividend", append([]string{"--dividend-by", "ex", "--event-type", "dividend"}, window...), ""},
+		{"unknown value", append([]string{"--dividend-by", "record"}, window...), "must be payment or ex"},
+		{"one end missing", []string{"--dividend-by", "payment", "--scheduled-after", "2027-01-01"}, "needs both"},
+		{"datetime end", []string{"--dividend-by", "payment", "--scheduled-after", "2027-01-01", "--scheduled-before", "2027-02-01T00:00:00Z"}, "--scheduled-before must be a date"},
+		{"with updated-after", append([]string{"--dividend-by", "payment", "--updated-after", "2026-12-01T00:00:00Z"}, window...), "--updated-after"},
+		{"other event type", append([]string{"--dividend-by", "ex", "--event-type", "dividend,agm"}, window...), "dividend events only"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			restoreFlags(t, calendarListCmd)
+			c := *calendarListCmd
+			if err := c.ParseFlags(tt.args); err != nil {
+				t.Fatalf("parsing flags: %v", err)
+			}
+			err := validateDividendBy(&c)
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("unexpected error: %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+				t.Errorf("error = %v, want one containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestCalendarList_DividendBy(t *testing.T) {
+	body := `{"calendar_events":[` +
+		`{"id":"d1","title":"Telia Cash Dividend","event_type":"dividend","status":"scheduled","date_precision":"day",` +
+		`"local_time":"2030-12-28T00:00:00.000+01:00","timezone":"Europe/Stockholm","company_id":"co1",` +
+		`"dividend":{"ex_date":null,"calculated_ex_date":"2030-12-24","record_date":"2030-12-28","payment_date":"2031-01-06","amounts":[],"amounts_vary":false,"proposed":false}}],` +
+		`"pagination":{"count":1},"dividend_by":"payment"}`
+	var gotQuery url.Values
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		fixedBody(body)(w, r)
+	}
+	window := []string{"--scheduled-after", "2031-01-01", "--scheduled-before", "2031-01-31"}
+
+	t.Run("payment column", func(t *testing.T) {
+		out := runCommandWithArgs(t, calendarListCmd, handler, "table", nil, append([]string{"--dividend-by", "payment"}, window...)...)
+		if gotQuery.Get("dividend_by") != "payment" {
+			t.Errorf("dividend_by = %q, want payment", gotQuery.Get("dividend_by"))
+		}
+		for _, want := range []string{"PAID", "6 Jan 2031"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("ex column marks a calculated date", func(t *testing.T) {
+		out := runCommandWithArgs(t, calendarListCmd, handler, "table", nil, append([]string{"--dividend-by", "ex"}, window...)...)
+		if !strings.Contains(out, "EX-DIVIDEND") || !strings.Contains(out, "24 Dec 2030 (calc.)") {
+			t.Errorf("output missing the calculated ex-date column\n%s", out)
+		}
+	})
+
+	t.Run("json repeats dividend_by", func(t *testing.T) {
+		out := runCommandWithArgs(t, calendarListCmd, handler, "json", nil, append([]string{"--dividend-by", "payment"}, window...)...)
+		if !strings.Contains(out, `"dividend_by": "payment"`) {
+			t.Errorf("JSON missing dividend_by\n%s", out)
+		}
+	})
+
+	t.Run("no column without the flag", func(t *testing.T) {
+		out := runCommandWithArgs(t, calendarListCmd, handler, "table", nil, window...)
+		if strings.Contains(out, "PAID") {
+			t.Errorf("output has a Paid column\n%s", out)
+		}
+	})
+
+	t.Run("empty result says what is left out", func(t *testing.T) {
+		empty := fixedBody(`{"calendar_events":[],"pagination":{"count":0},"dividend_by":"payment"}`)
+		out := runCommandWithArgs(t, calendarListCmd, empty, "table", nil, append([]string{"--dividend-by", "payment"}, window...)...)
+		if !strings.Contains(out, "without a payment date are left out") {
+			t.Errorf("output missing the empty hint\n%s", out)
 		}
 	})
 }

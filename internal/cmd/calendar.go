@@ -27,8 +27,11 @@ needs a window that includes it. Times are shown in each issuer's local time,
 and a date with no announced time shows none.
 
 A dividend's date is its ex-date, else its record date, else its payment
-date, and the window filters on that. To find payments in a period, list a
-wider window and read each dividend's payment_date.
+date, and the window filters on that. To find dividends paid or going ex in a
+period, add --dividend-by payment or --dividend-by ex: the window then filters
+on that date, and both ends are required as bare dates. It returns dividend
+events only, in date order, and leaves out dividends without that date, so an
+empty result does not mean nothing is paid.
 
 An AGM can carry the dividend its board proposes, for Danish companies
 listed in Copenhagen. Use --event-type dividend,agm to include proposals, and
@@ -42,6 +45,7 @@ count payments from dividend events only: one can have both.`,
   nfn calendar list --scheduled-after 2026-10-01 --scheduled-before 2026-10-31
   nfn calendar list --market SE --event-type earnings_report
   nfn calendar list --market DK --event-type dividend,agm
+  nfn calendar list --dividend-by payment --scheduled-after 2027-01-01 --scheduled-before 2027-01-31 --market SE
   nfn calendar list --domicile FI
   nfn calendar list --exchange XSTO,XCSE
   nfn calendar list --watchlist-id a1b2c3d4e5f6
@@ -50,7 +54,11 @@ count payments from dividend events only: one can have both.`,
 		client := apiClientFromContext(cmd)
 		f := formatterFromContext(cmd)
 
+		if err := validateDividendBy(cmd); err != nil {
+			return err
+		}
 		params := buildCalendarParams(cmd)
+		dividendBy := params.Get("dividend_by")
 		if f.Format() != "json" {
 			withWhenFields(params)
 		}
@@ -62,14 +70,14 @@ count payments from dividend events only: one can have both.`,
 			if err != nil {
 				return watchlistFilterError(err, watchlistID)
 			}
-			return renderCalendarEvents(f, events, nil, planLimitedFrom(resp), calendarWindowed(params))
+			return renderCalendarEvents(f, events, nil, planLimitedFrom(resp), calendarWindowed(params), dividendBy)
 		}
 
 		events, pagination, resp, err := client.ListCalendarEvents(cmd.Context(), params)
 		if err != nil {
 			return watchlistFilterError(err, watchlistID)
 		}
-		return renderCalendarEvents(f, events, pagination, planLimitedFrom(resp), calendarWindowed(params))
+		return renderCalendarEvents(f, events, pagination, planLimitedFrom(resp), calendarWindowed(params), dividendBy)
 	},
 }
 
@@ -294,6 +302,9 @@ func buildCalendarParams(cmd *cobra.Command) url.Values {
 	if v, _ := cmd.Flags().GetString("updated-after"); v != "" {
 		params.Set("updated_after", v)
 	}
+	if v, _ := cmd.Flags().GetString("dividend-by"); v != "" {
+		params.Set("dividend_by", v)
+	}
 	if v, _ := cmd.Flags().GetString("watchlist-id"); v != "" {
 		params.Set("watchlist", v)
 	}
@@ -312,8 +323,9 @@ func buildCalendarParams(cmd *cobra.Command) url.Values {
 
 // windowed is whether the request set its own start; without one the API
 // lists only upcoming dates, which the footer says so an empty page is not
-// read as "none ever".
-func renderCalendarEvents(f *output.Formatter, events []api.CalendarEvent, pagination *api.Pagination, planLimited *bool, windowed bool, cmdPath ...string) error {
+// read as "none ever". dividendBy is the --dividend-by value, if any: the
+// table then shows the date the window was on.
+func renderCalendarEvents(f *output.Formatter, events []api.CalendarEvent, pagination *api.Pagination, planLimited *bool, windowed bool, dividendBy string) error {
 	if f.Format() == "json" {
 		rows, err := narrowJSON(f.Fields(), events)
 		if err != nil {
@@ -324,12 +336,11 @@ func renderCalendarEvents(f *output.Formatter, events []api.CalendarEvent, pagin
 			result["pagination"] = paginationJSON(pagination)
 		}
 		addPlanLimited(result, planLimited)
-		path := "nfn calendar list"
-		if len(cmdPath) > 0 {
-			path = cmdPath[0]
+		if dividendBy != "" {
+			result["dividend_by"] = dividendBy
 		}
 		summary := planLimitedSummary(countNoun(len(events), calendarNoun), planLimited)
-		return f.RenderEnvelope(result, summary, breadcrumbsFor(path))
+		return f.RenderEnvelope(result, summary, breadcrumbsFor("nfn calendar list"))
 	}
 
 	// Every upcoming date is scheduled, so the column appears only when a row
@@ -344,6 +355,11 @@ func renderCalendarEvents(f *output.Formatter, events []api.CalendarEvent, pagin
 
 	columns := []string{"ID", "When", "Type", "Company", "Title"}
 	colFields := [][]string{{"id"}, {"local_time", "scheduled_at", "timezone", "date_precision"}, {"event_type"}, {"company", "company_id"}, {"title"}}
+	byColumn := map[string]string{"payment": "Paid", "ex": "Ex-Dividend"}[dividendBy]
+	if byColumn != "" {
+		columns = append(columns[:2], append([]string{byColumn}, columns[2:]...)...)
+		colFields = append(colFields[:2], append([][]string{{"dividend"}}, colFields[2:]...)...)
+	}
 	if showStatus {
 		columns = append(columns, "Status")
 		colFields = append(colFields, []string{"status"})
@@ -352,6 +368,9 @@ func renderCalendarEvents(f *output.Formatter, events []api.CalendarEvent, pagin
 	rows := make([][]string, len(events))
 	for i, e := range events {
 		rows[i] = []string{e.ID, calendarListWhen(e, now), calendarTypeLabel(e.EventType), calendarCompanyCell(e), e.Title}
+		if byColumn != "" {
+			rows[i] = append(rows[i][:2], append([]string{dividendByDate(e.Dividend, dividendBy, now)}, rows[i][2:]...)...)
+		}
 		if showStatus {
 			rows[i] = append(rows[i], e.Status)
 		}
@@ -366,6 +385,9 @@ func renderCalendarEvents(f *output.Formatter, events []api.CalendarEvent, pagin
 		getCmd:     "nfn calendar get",
 		pagination: pagination,
 		emptyHint:  "Try a wider window, or fewer filters.",
+	}
+	if dividendBy != "" {
+		footer.emptyHint = "Dividends without a " + map[string]string{"payment": "payment date", "ex": "stated or calculated ex-date"}[dividendBy] + " are left out, so this does not mean none are due."
 	}
 	if !windowed {
 		footer.notes = append(footer.notes, "from today")
@@ -403,6 +425,58 @@ func withWhenFields(params url.Values) {
 	if fields := params.Get("fields"); fields != "" {
 		params.Set("fields", fields+",local_time,date_precision")
 	}
+}
+
+// dividendByDate is the date a --dividend-by window matched on. An ex-date we
+// calculated is marked as ours.
+func dividendByDate(d *api.Dividend, by string, now time.Time) string {
+	if d == nil {
+		return ""
+	}
+	day, mark := d.PaymentDate, ""
+	if by == "ex" {
+		day = d.ExDate
+		if day == "" && d.CalculatedExDate != "" {
+			day, mark = d.CalculatedExDate, " (calc.)"
+		}
+	}
+	t, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return day
+	}
+	layout := "Mon 2 Jan"
+	if t.Year() != now.Year() {
+		layout = "2 Jan 2006"
+	}
+	return t.Format(layout) + mark
+}
+
+// validateDividendBy holds --dividend-by to the API's rules, so a mistake
+// names the flag rather than coming back as a 400.
+func validateDividendBy(cmd *cobra.Command) error {
+	by, _ := cmd.Flags().GetString("dividend-by")
+	if by == "" {
+		return nil
+	}
+	if by != "payment" && by != "ex" {
+		return fmt.Errorf("--dividend-by must be payment or ex (got %q)", by)
+	}
+	for _, name := range []string{"scheduled-after", "scheduled-before"} {
+		v, _ := cmd.Flags().GetString(name)
+		if v == "" {
+			return fmt.Errorf("--dividend-by needs both --scheduled-after and --scheduled-before")
+		}
+		if _, err := time.Parse("2006-01-02", v); err != nil {
+			return fmt.Errorf("--%s must be a date such as 2027-01-31 with --dividend-by (got %q)", name, v)
+		}
+	}
+	if v, _ := cmd.Flags().GetString("updated-after"); v != "" {
+		return fmt.Errorf("--dividend-by cannot be combined with --updated-after")
+	}
+	if v, _ := cmd.Flags().GetString("event-type"); v != "" && v != "dividend" {
+		return fmt.Errorf("--dividend-by returns dividend events only: leave out --event-type or set it to dividend")
+	}
+	return nil
 }
 
 // calendarTypes are the calendar's event types, as --event-type takes them and
@@ -538,6 +612,7 @@ func init() {
 	calendarListCmd.Flags().String("scheduled-after", "", "Start of the scheduled-time window. A bare date (2026-10-01) is that calendar date in the issuer's own timezone, inclusive; an ISO 8601 datetime (2026-10-01T00:00:00Z, or with a UTC offset) is that exact instant, at or after")
 	calendarListCmd.Flags().String("scheduled-before", "", "End of the scheduled-time window. A bare date (2026-10-31) is that calendar date in the issuer's own timezone, inclusive of the whole day; an ISO 8601 datetime (2026-11-01T00:00:00Z, or with a UTC offset) is that exact instant, strictly before")
 	calendarListCmd.Flags().String("updated-after", "", "ISO 8601 datetime for incremental sync")
+	calendarListCmd.Flags().String("dividend-by", "", "Make the window filter dividends on another date: payment (when paid) or ex (stated ex-date, else calculated). Needs both window ends as dates; dividend events only")
 	calendarListCmd.Flags().String("watchlist-id", "", "Only show events for companies in this watchlist (see 'nfn watchlists list')")
 	addPaginationFlags(calendarListCmd)
 	addFieldsFlagFor(calendarListCmd, "calendar_event")
