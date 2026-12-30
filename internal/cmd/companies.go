@@ -274,15 +274,15 @@ func marketSegmentLabel(s string) string {
 // the counts the detail payload carries.
 func companyNextSteps(c *api.Company) []string {
 	handle := companyHandle(*c)
-	steps := []nextStep{{"Events:", "nfn companies events " + handle}}
+	steps := []nextStep{{"Events:", "nfn companies events " + shellArg(handle)}}
 	if c.ArticleCount > 0 {
-		steps = append(steps, nextStep{countNoun(c.ArticleCount, articleNoun) + ":", "nfn companies articles " + handle})
+		steps = append(steps, nextStep{countNoun(c.ArticleCount, articleNoun) + ":", "nfn companies articles " + shellArg(handle)})
 	}
 	if c.StoryCount > 0 {
-		steps = append(steps, nextStep{countNoun(c.StoryCount, storyNoun) + ":", "nfn companies stories " + handle})
+		steps = append(steps, nextStep{countNoun(c.StoryCount, storyNoun) + ":", "nfn companies stories " + shellArg(handle)})
 	}
 	if c.TickerSymbol != "" {
-		steps = append(steps, nextStep{"Scheduled dates:", "nfn calendar list --ticker " + c.TickerSymbol})
+		steps = append(steps, nextStep{"Scheduled dates:", "nfn calendar list --ticker " + shellArg(c.TickerSymbol)})
 	}
 	return formatNextSteps(steps)
 }

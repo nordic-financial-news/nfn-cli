@@ -147,6 +147,18 @@ func companyHandle(c api.Company) string {
 	return c.ID
 }
 
+// shellArg quotes a value for a command line the user may paste, so a ticker
+// such as "BTC B" stays one argument.
+func shellArg(v string) string {
+	safe := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.:/", r)
+	}
+	if v != "" && strings.IndexFunc(v, func(r rune) bool { return !safe(r) }) == -1 {
+		return v
+	}
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
 // humanize turns an API slug such as press_release into words.
 func humanize(slug string) string {
 	return strings.ReplaceAll(slug, "_", " ")

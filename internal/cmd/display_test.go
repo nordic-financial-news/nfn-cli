@@ -194,3 +194,18 @@ func TestOrderNote(t *testing.T) {
 		})
 	}
 }
+
+func TestShellArg(t *testing.T) {
+	tests := map[string]string{
+		"VOLV-B":       "VOLV-B",
+		"pg0qvpe9ozd4": "pg0qvpe9ozd4",
+		"BTC B":        "'BTC B'",
+		"O'NEIL":       `'O'\''NEIL'`,
+		"":             "''",
+	}
+	for in, want := range tests {
+		if got := shellArg(in); got != want {
+			t.Errorf("shellArg(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

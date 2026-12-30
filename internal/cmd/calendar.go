@@ -208,7 +208,7 @@ func calendarNextSteps(e *api.CalendarEvent) []string {
 	var steps []nextStep
 	c := calendarIssuer(e)
 	if handle := companyHandle(c); handle != "" {
-		steps = append(steps, nextStep{"The company:", "nfn companies get " + handle})
+		steps = append(steps, nextStep{"The company:", "nfn companies get " + shellArg(handle)})
 	}
 	if e.SourceArticleID != "" {
 		steps = append(steps, nextStep{"Where it was announced:", "nfn articles get " + e.SourceArticleID})
@@ -218,7 +218,7 @@ func calendarNextSteps(e *api.CalendarEvent) []string {
 	}
 	switch {
 	case c.TickerSymbol != "":
-		steps = append(steps, nextStep{"Its other dates:", "nfn calendar list --ticker " + c.TickerSymbol})
+		steps = append(steps, nextStep{"Its other dates:", "nfn calendar list --ticker " + shellArg(c.TickerSymbol)})
 	case c.ID != "":
 		steps = append(steps, nextStep{"Its other dates:", "nfn calendar list --company " + c.ID})
 	}
